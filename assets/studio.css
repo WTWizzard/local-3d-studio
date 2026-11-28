@@ -1,0 +1,23 @@
+.gradio-container { max-width: 1360px !important; margin-inline: auto; }
+#masthead { margin: 18px 0 20px; padding: 18px 0 18px; border-bottom: 1px solid var(--border-color-primary); }
+#masthead h1 { font-weight: 750; font-size: clamp(2rem, 4vw, 3.1rem); letter-spacing: -.055em; line-height: 1.05; margin: 0 0 8px; }
+#masthead p, .studio-help { color: var(--body-text-color-subdued); }
+#masthead p { margin: 0; font-size: .98rem; }
+.studio-panel { background: var(--block-background-fill); padding: clamp(14px, 2vw, 24px); border: 1px solid var(--border-color-primary); border-radius: 16px; }
+.studio-panel h2 { font-weight: 700; letter-spacing: -.028em; margin: 0; }
+.studio-help { font-size: .88rem; line-height: 1.5; }
+.studio-status { min-height: 34px; display: flex; gap: 10px; align-items: center; font-size: .92rem; overflow-wrap: anywhere; }
+.studio-status::before { content: ''; display: block; flex: 0 0 9px; height: 9px; border-radius: 50%; background: var(--body-text-color-subdued); }
+.studio-status.busy::before { background: #e27638; animation: studio-pulse 1.2s ease-in-out infinite alternate; }
+.studio-status.ready::before { background: #28a97e; }
+.studio-status.error::before { background: #e96961; }
+.studio-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin: 0; }
+.studio-stats div { background: var(--background-fill-secondary); padding: 10px; border-radius: 8px; }
+.studio-stats dt { color: var(--body-text-color-subdued); font-size: .76rem; }
+.studio-stats dd { font-variant-numeric: tabular-nums; font-weight: 650; margin: 3px 0 0; }
+.studio-warnings { margin-top: 10px; padding: 10px 14px; border-left: 3px solid #d98539; background: var(--background-fill-secondary); }
+.studio-warnings ul { margin: 5px 0 0 16px; padding: 0; }
+#preview canvas { touch-action: none; }
+#studio-license { color: var(--body-text-color-subdued); margin-top: 12px; }
+@keyframes studio-pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .studio-status.busy::before { animation: none; } }

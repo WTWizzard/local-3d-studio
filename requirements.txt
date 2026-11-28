@@ -1,0 +1,10 @@
+# Application and CPU test dependencies. Inference dependencies are separate.
+gradio==6.13.0
+Jinja2==3.1.6
+huggingface-hub==0.36.0
+numpy==2.2.6
+Pillow==12.2.0
+trimesh==4.12.2
+scipy==1.15.3
+fast-simplification==0.1.13
+networkx==3.4.2
