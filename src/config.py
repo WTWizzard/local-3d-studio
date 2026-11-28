@@ -17,7 +17,7 @@ MODEL_SUBFOLDER = "hunyuan3d-dit-v2-mv"
 MODEL_ROOT = MODELS / MODEL_REVISION
 MODEL_FILES = {
     f"{MODEL_SUBFOLDER}/config.yaml": (
-        1608, "315fd5bf601d1d103130b9fda202f1bdeda495e68ed1621bc823d5519c5e5b",
+        1608, "315fd5bf601d1d103130b9fda202f1bd28eda495e68ed1621bc823d5519c5e5b",
     ),
     f"{MODEL_SUBFOLDER}/model.fp16.safetensors": (
         4928151562, "d36f5881bcdc56726b73e517cd444c13c60732431622da7268145355c8d38e9c",

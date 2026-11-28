@@ -7,6 +7,14 @@ import pytest
 
 from scripts import bootstrap
 from src import diagnostics
+from src.config import MODEL_FILES
+
+
+@pytest.mark.parametrize("filename", MODEL_FILES)
+def test_model_file_pins_are_complete_sha256_digests(filename):
+    _, digest = MODEL_FILES[filename]
+    assert len(digest) == hashlib.sha256().digest_size * 2
+    assert len(bytes.fromhex(digest)) == hashlib.sha256().digest_size
 
 
 def test_license_decline_leaves_no_record(tmp_path, monkeypatch):
