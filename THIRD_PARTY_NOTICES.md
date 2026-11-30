@@ -15,3 +15,9 @@ The **MIT license** applies to the independently authored application. The Tence
 ## Other dependencies
 
 PyTorch and torchvision are installed from the official PyTorch wheel index. Gradio, Trimesh, Pillow, NumPy, scikit-image, PyMeshLab, fast-simplification, rembg, ONNX Runtime and their dependencies are fetched separately and retain their own licenses and notices. The installer retrieves the U²-NetP ONNX file from rembg's official model release. Consult the [rembg license](https://github.com/danielgatis/rembg/blob/main/LICENSE.txt) and [U²-Net upstream license](https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE) for the corresponding attribution and terms.
+
+## Optional Pixal3D runtime
+
+Pixal3D code and model weights are distributed by Tencent ARC under MIT. The optional installer fetches the geometry checkpoints from the official repository and preserves its license and notice. It separately obtains Meta DINOv3 under Meta's DINOv3 License Agreement and requires authorized Hugging Face access to the official checkpoint. NAF, NATTEN, CuMesh, FlexGEMM and O-Voxel retain their own licenses and notices. The local O-Voxel build removes its eager import of the texture exporter. The project's public source archive contains none of these third-party assets.
+
+[Pixal3D source license](https://github.com/TencentARC/Pixal3D/blob/f7cf38429b0bd264f1995f0f8743a88b1c728b94/LICENSE) · [Pixal3D model notice](https://huggingface.co/TencentARC/Pixal3D/blob/b0cb2e1b794cab9aa0ac38a95d794a4d9337437f/NOTICE) · [Meta DINOv3 license](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) · [NAF license](https://github.com/valeoai/NAF/blob/37f2dfc180f2de53d98bd601109c0da0dd6b0f43/LICENSE) · [TRELLIS.2 / O-Voxel license](https://github.com/microsoft/TRELLIS.2/blob/75fbf0183001ed9876c8dbb35de6b68552ee08bd/LICENSE)

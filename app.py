@@ -24,7 +24,7 @@ from src.diagnostics import check_assets, check_cuda
 from src.generator import GenerationError
 from src.image_utils import VIEW_LABELS
 from src.mesh_utils import export_assets
-from src.presets import PRESETS, Settings, validate_height
+from src.presets import PIXAL_PRESETS, PRESETS, Settings, validate_height
 from src.studio import Generation, Studio
 
 log = logging.getLogger(__name__)
@@ -60,17 +60,27 @@ def report_html(result: Generation) -> str:
     return f'<dl class="studio-stats">{summary}</dl>{details}'
 
 
-def build_app(studio: Studio | None = None):
+def build_app(studio: Studio | None = None, *, pixal: bool = False):
     import gradio as gr
 
     studio = studio if studio is not None else Studio()
-    defaults = PRESETS["balanced"]
+    presets = PIXAL_PRESETS if pixal else PRESETS
+    default_preset = "fast" if pixal else "balanced"
+    defaults = presets[default_preset]
+    quality_choices = (
+        [("Быстро · 512", "fast"), ("Детально · 1024", "balanced")] if pixal else
+        [("Быстро", "fast"), ("Сбалансировано", "balanced"), ("Высокое", "high")]
+    )
+    warning = (
+        "Режим 1024 требует больше видеопамяти. При ошибке CUDA попробуйте «Быстро · 512»."
+        if pixal else BUSY_WARNING
+    )
 
     def generate(front, back, left, right, preset, height, bg, seed, steps, guidance, resolution, low, faces, fragments):
         try:
             settings = Settings.build(
                 preset, seed=seed, steps=steps, guidance=guidance, resolution=resolution,
-                low_memory=low, target_faces=faces,
+                low_memory=low, target_faces=faces, pixal=pixal,
             )
             files = dict(zip(VIEWS, (front, back, left, right), strict=True))
             for stage in studio.generate(
@@ -118,24 +128,30 @@ def build_app(studio: Studio | None = None):
             return gr.skip(), gr.skip(), gr.skip(), gr.skip(), status(str(exc), "error")
 
     def update_preset(value):
-        choice = PRESETS[value]
+        choice = presets[value]
         return (
             choice.steps, choice.guidance, choice.resolution, choice.low_memory,
-            gr.update(visible=value == "high" or choice.resolution > 192, value=BUSY_WARNING),
+            gr.update(visible=value == ("balanced" if pixal else "high"), value=warning),
         )
 
     with gr.Blocks(title="Local 3D Studio", analytics_enabled=False, delete_cache=(3600, 86400)) as app:
         result_state = gr.State()
+        heading = "Local 3D Studio · Pixal3D" if pixal else "Local 3D Studio"
         gr.HTML(
-            '<header id="masthead"><h1>Local 3D Studio</h1>'
+            f'<header id="masthead"><h1>{heading}</h1>'
             '<p>Создавайте 3D-модели по фотографиям и сохраняйте их в STL для печати.</p></header>'
         )
         with gr.Row(equal_height=False):
             with gr.Column(scale=5, min_width=340, elem_classes="studio-panel"):
                 gr.HTML("<h2>Референсы</h2>")
                 gr.Markdown(
-                    "Добавьте 1–4 снимка одного объекта. Подбирайте похожий свет, масштаб и фон. "
-                    "Проверьте ракурс каждого снимка.",
+                    (
+                        "Добавьте 1–4 снимка одного объекта в одинаковом масштабе. "
+                        "Для нескольких фото снимайте на одном уровне с шагом около 90°."
+                        if pixal else
+                        "Добавьте 1–4 снимка одного объекта. Подбирайте похожий свет, масштаб и фон. "
+                        "Проверьте ракурс каждого снимка."
+                    ),
                     elem_classes="studio-help",
                 )
                 references = []
@@ -151,11 +167,10 @@ def build_app(studio: Studio | None = None):
                 gr.HTML("<h2>Генерация</h2>")
                 with gr.Row():
                     quality = gr.Dropdown(
-                        [("Быстро", "fast"), ("Сбалансировано", "balanced"), ("Высокое", "high")],
-                        value="balanced", label="Качество", min_width=145,
+                        quality_choices, value=default_preset, label="Качество", min_width=145,
                     )
                     bg = gr.Checkbox(value=True, label="Удалять фон", min_width=130)
-                preset_warning = gr.Markdown(BUSY_WARNING, visible=False, elem_classes="studio-warnings")
+                preset_warning = gr.Markdown(warning, visible=False, elem_classes="studio-warnings")
                 with gr.Accordion("Расширенные настройки", open=False):
                     with gr.Row():
                         seed = gr.Number(label="Seed", info="Пустое поле — случайное значение.", minimum=0, maximum=2**32 - 1)
@@ -163,11 +178,12 @@ def build_app(studio: Studio | None = None):
                     with gr.Row():
                         guidance = gr.Number(label="Сила следования референсам", value=defaults.guidance, minimum=0, maximum=15)
                         resolution = gr.Number(
-                            label="Разрешение октодерева", value=defaults.resolution, minimum=64, maximum=320,
+                            label="Разрешение октодерева", value=defaults.resolution,
+                            minimum=64, maximum=1024 if pixal else 320, visible=not pixal,
                         )
                     low = gr.Checkbox(
                         label="Экономить видеопамять", value=defaults.low_memory,
-                        info="Меньшие порции запросов к декодеру.",
+                        info="Меньшие порции запросов к декодеру.", visible=not pixal,
                     )
                     faces = gr.Number(
                         label="Целевое число граней", value=0, minimum=0, maximum=1_000_000,
@@ -200,7 +216,7 @@ def build_app(studio: Studio | None = None):
                 )
         gr.Markdown(
             "Независимое приложение. Tencent не участвует в его разработке, спонсировании "
-            "или поддержке. Модель Hunyuan3D имеет отдельную лицензию.",
+            "или поддержке. Модели и энкодеры имеют отдельные лицензии.",
             elem_id="studio-license", elem_classes="studio-help",
         )
         quality.change(
@@ -220,7 +236,7 @@ def build_app(studio: Studio | None = None):
     return app.queue(default_concurrency_limit=1, max_size=3)
 
 
-def launch(studio: Studio | None = None, *, inbrowser: bool = True) -> None:
+def launch(studio: Studio | None = None, *, inbrowser: bool = True, pixal: bool = False) -> None:
     import gradio as gr
     from gradio.routes import templates
     from jinja2 import ChoiceLoader, DictLoader
@@ -240,7 +256,7 @@ def launch(studio: Studio | None = None, *, inbrowser: bool = True) -> None:
         primary_hue=gr.themes.colors.orange, neutral_hue=gr.themes.colors.slate,
         font=["system-ui", "Segoe UI", "sans-serif"], font_mono=["Consolas", "monospace"],
     )
-    build_app(studio).launch(
+    build_app(studio, pixal=pixal).launch(
         server_name=HOST, server_port=PORT, share=False, inbrowser=inbrowser,
         root_path="", theme=theme, css_paths=ROOT / "assets" / "studio.css",
         allowed_paths=[str(OUTPUTS)], blocked_paths=[str(MODELS), str(UPSTREAM), str(LOGS), str(CACHE / "huggingface")],
@@ -252,6 +268,7 @@ def launch(studio: Studio | None = None, *, inbrowser: bool = True) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Launch Local 3D Studio on localhost.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically.")
+    parser.add_argument("--backend", choices=("hunyuan", "pixal3d"), default="hunyuan")
     args = parser.parse_args()
     configure_environment(offline=True)
     handler = RotatingFileHandler(LOGS / "studio.log", maxBytes=2 * 1024**2, backupCount=2, encoding="utf-8")
@@ -260,10 +277,20 @@ def main() -> int:
         handlers=[handler],
     )
     try:
-        check_assets()
+        pixal = args.backend == "pixal3d"
+        if pixal:
+            from src.pixal3d import PixalBackend
+            from src.pixal_assets import check_pixal_assets, configure_pixal_environment
+
+            configure_pixal_environment()
+            check_pixal_assets()
+            studio = Studio(backend=PixalBackend())
+        else:
+            check_assets()
+            studio = Studio()
         gpu = check_cuda(exercise=True)
         print(f"GPU: {gpu.name} | {gpu.vram_gib:.1f} GiB | PyTorch {gpu.torch_version} | CUDA {gpu.cuda_version}")
-        launch(inbrowser=not args.no_browser)
+        launch(studio, inbrowser=not args.no_browser, pixal=pixal)
     except (OSError, RuntimeError) as exc:
         log.exception("Startup failed")
         print(f"Ошибка запуска: {exc}")

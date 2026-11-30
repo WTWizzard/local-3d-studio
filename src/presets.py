@@ -18,6 +18,10 @@ PRESETS = {
     "balanced": Preset(40, 5.0, 192, True),
     "high": Preset(50, 5.0, 256, True),
 }
+PIXAL_PRESETS = {
+    "fast": Preset(12, 7.5, 512, True),
+    "balanced": Preset(12, 7.5, 1024, True),
+}
 SEED_MAX = 2**32 - 1
 
 
@@ -53,11 +57,12 @@ class Settings:
     def build(
         cls, preset: str, *, seed: int | None = None, steps: int | None = None,
         guidance: float | None = None, resolution: int | None = None,
-        low_memory: bool | None = None, target_faces: int | None = None,
+        low_memory: bool | None = None, target_faces: int | None = None, pixal: bool = False,
     ) -> "Settings":
-        if preset not in PRESETS:
+        profiles = PIXAL_PRESETS if pixal else PRESETS
+        if preset not in profiles:
             raise ValueError("Выберите существующий профиль качества.")
-        defaults = PRESETS[preset]
+        defaults = profiles[preset]
         if low_memory is not None and not isinstance(low_memory, bool):
             raise ValueError("Выберите режим расхода памяти.")
         use_low_memory = defaults.low_memory if low_memory is None else low_memory
@@ -68,7 +73,7 @@ class Settings:
             secrets.randbelow(SEED_MAX + 1) if seed is None else _integer(seed, "Seed", 0, SEED_MAX),
             defaults.steps if steps is None else _integer(steps, "Число шагов", 4, 100),
             defaults.guidance if guidance is None else _number(guidance, "Значение guidance", 0, 15),
-            defaults.resolution if resolution is None else _integer(
+            defaults.resolution if pixal or resolution is None else _integer(
                 resolution, "Значение разрешения", 64, 320,
             ),
             4000 if use_low_memory else 8000,

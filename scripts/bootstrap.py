@@ -6,6 +6,7 @@ import os
 import shutil
 import tarfile
 import tempfile
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError
@@ -74,37 +75,45 @@ def download(url: str, target: Path, expected: str) -> None:
 
 
 def install_source() -> None:
-    if UPSTREAM.is_dir():
-        if all((UPSTREAM / relative).is_file() for relative in (
-            "LICENSE", "NOTICE", "hy3dgen/__init__.py", "hy3dgen/shapegen/pipelines.py",
-        )):
+    install_source_archive(
+        UPSTREAM, SOURCE_URL, SOURCE_HASH,
+        required=("LICENSE", "NOTICE", "hy3dgen/__init__.py", "hy3dgen/shapegen/pipelines.py"),
+        keep=lambda name: name in {"LICENSE", "NOTICE", "hy3dgen/__init__.py"}
+        or name.startswith("hy3dgen/shapegen/"),
+    )
+
+
+def install_source_archive(
+    destination: Path, url: str, digest: str, *, required: tuple[str, ...], keep: Callable[[str], bool],
+) -> None:
+    if destination.is_dir():
+        if all((destination / name).is_file() for name in required):
             return
-        raise RuntimeError(f"Incomplete source at {UPSTREAM}. Rename that folder and rerun the installer.")
-    UPSTREAM.parent.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=UPSTREAM.parent) as staging:
+        raise RuntimeError(f"Incomplete source at {destination}. Rename that folder and rerun the installer.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
         folder = Path(staging)
         archive = folder / "source.tar.gz"
-        download(SOURCE_URL, archive, SOURCE_HASH)
+        download(url, archive, digest)
         source = folder / "source"
         source.mkdir()
         with tarfile.open(archive, "r:gz") as bundle:
             for member in bundle:
                 _, _, name = member.name.partition("/")
-                if not member.isfile() or not (
-                    name in {"LICENSE", "NOTICE", "hy3dgen/__init__.py"}
-                    or name.startswith("hy3dgen/shapegen/")
-                ):
+                if not member.isfile() or not keep(name):
                     continue
                 parts = PurePosixPath(name).parts
                 if PurePosixPath(name).is_absolute() or ".." in parts or any("\\" in part or ":" in part for part in parts):
                     raise RuntimeError("Unsafe file in source archive.")
-                destination = source.joinpath(*parts)
-                destination.parent.mkdir(parents=True, exist_ok=True)
+                target = source.joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
                 file = bundle.extractfile(member)
-                with file, destination.open("xb") as stream:
+                with file, target.open("xb") as stream:
                     shutil.copyfileobj(file, stream)
-        (source / "hy3dgen" / "shapegen" / "pipelines.py").stat()
-        source.replace(UPSTREAM)
+        for name in required:
+            if not (source / name).is_file():
+                raise RuntimeError(f"Source archive is missing {name}.")
+        source.replace(destination)
 
 
 def install_weights() -> None:

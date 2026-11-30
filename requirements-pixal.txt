@@ -1,0 +1,19 @@
+# Install these two wheels from the official PyTorch cu128 index first.
+torch==2.7.0+cu128
+torchvision==0.22.0+cu128
+-r requirements.txt
+transformers==4.57.3
+safetensors==0.7.0
+easydict==1.13
+einops==0.8.1
+kornia==0.8.2
+tqdm==4.67.1
+opencv-python-headless==4.12.0.88
+scikit-image==0.25.2
+rembg==2.0.68
+onnxruntime==1.23.2
+plyfile==1.1.3
+zstandard==0.25.0
+setuptools==80.9.0
+wheel==0.45.1
+ninja==1.13.0
