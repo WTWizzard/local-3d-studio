@@ -120,10 +120,12 @@ def verify_runtime() -> None:
     with torch.inference_mode():
         naf = load_naf().cuda()
         rgb = torch.ones((1, 3, 32, 32), device="cuda")
-        features = torch.ones((1, 16, 16, 16), device="cuda")
+        # Use the ViT-L feature width so this exercises the production NAF
+        # kernel specialization with a small spatial allocation.
+        features = torch.ones((1, 1024, 16, 16), device="cuda")
         upsampled = naf(rgb, features, (32, 32))
         torch.cuda.synchronize()
-        if upsampled.shape != (1, 16, 32, 32) or not torch.isfinite(upsampled).all():
+        if upsampled.shape != (1, 1024, 32, 32) or not torch.isfinite(upsampled).all():
             raise RuntimeError("NAF CUDA kernel returned an invalid result.")
 
 
