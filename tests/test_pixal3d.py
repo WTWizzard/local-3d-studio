@@ -10,7 +10,7 @@ import pytest
 import trimesh
 from PIL import Image
 
-from scripts.bootstrap_pixal import asset_matches
+from scripts.bootstrap_pixal import asset_matches, prepare_o_voxel_geometry
 from src import pixal3d
 from src.pixal_assets import DINO_FILES, MODEL_ROLES, PIXAL_FILES
 from src.pixal_views import CAMERA_DISTANCE, camera_pose, foreground_fraction, frame_reference, named_views
@@ -36,6 +36,24 @@ def test_file_identity_checks_git_blob_and_model_sha256(tmp_path):
     assert not asset_matches(path, len(payload) + 1, blob)
     path.write_bytes(b"bad! data")
     assert not asset_matches(path, len(payload), blob)
+
+
+@pytest.mark.parametrize("newline", [b"\r\n", b"\n"])
+def test_windows_o_voxel_patch_keeps_geometry_imports(tmp_path, newline):
+    init = tmp_path / "__init__.py"
+    prefix = [b"from . import (", b"    convert,", b"    io,"]
+    suffix = [b"    rasterize,", b"    serialize", b")", b""]
+    init.write_bytes(newline.join([*prefix, b"    postprocess,", *suffix]))
+    prepare_o_voxel_geometry(init)
+    assert init.read_bytes() == newline.join([*prefix, *suffix])
+
+
+def test_windows_o_voxel_patch_rejects_an_unexpected_initializer(tmp_path):
+    init = tmp_path / "__init__.py"
+    init.write_bytes(b"from . import something_else\n")
+    with pytest.raises(RuntimeError, match="Unexpected O-Voxel"):
+        prepare_o_voxel_geometry(init)
+    assert init.read_bytes() == b"from . import something_else\n"
 
 
 def test_model_config_accepts_only_the_pinned_geometry_roles():

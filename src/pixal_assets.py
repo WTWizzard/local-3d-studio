@@ -3,7 +3,12 @@
 import os
 from pathlib import Path
 
-PIXAL_HOME = Path.home() / ".local" / "share" / "local-3d-studio" / "pixal3d"
+PIXAL_HOME = (
+    Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Local3DStudio" / "Pixal3D"
+    if os.name == "nt" else Path.home() / ".local" / "share" / "local-3d-studio" / "pixal3d"
+)
+PIXAL_INSTALLER = "install_pixal3d_windows.bat" if os.name == "nt" else "install_pixal3d.bat"
+PIXAL_LAUNCHER = "start_pixal3d_windows.bat" if os.name == "nt" else "start_pixal3d.bat"
 PIXAL_REPO = "TencentARC/Pixal3D"
 PIXAL_REVISION = "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f"
 PIXAL_CODE_REVISION = "f7cf38429b0bd264f1995f0f8743a88b1c728b94"
@@ -22,6 +27,18 @@ NAF_WEIGHTS = PIXAL_HOME / "weights" / "naf_release.pth"
 NAF_HASH = "c096c1ab2217a5c3ac136365f721685e2201379cb69d509cfb0261183847c98f"
 NATTEN_WHEEL = "natten-0.21.0+torch270cu128-cp310-cp310-linux_x86_64.whl"
 NATTEN_HASH = "da3a27f942d70bb628f8623c10cd2409de657149faf3f64b383cc270fb5edf68"
+LOCALMESH_WHEELS = "https://github.com/Quentincls/localmesh-engine/releases/download/wheels-cp312-cu128"
+ADA_NATTEN_WHEELS = "https://raw.githubusercontent.com/dreamrec/ComfyUI-Pixal3D/be0ab403558523575c6beadd1f3e62c68f17ca7a/wheels"
+WINDOWS_WHEELS = (
+    (LOCALMESH_WHEELS, "cumesh-1.0-cp312-cp312-win_amd64.whl",
+     "125077f7cdbb3f274ed599abc17634af1aa2bdaac4f0354f91671acdf28c91b3"),
+    (LOCALMESH_WHEELS, "flex_gemm-0.0.1-cp312-cp312-win_amd64.whl",
+     "410efe0dddc64ce7379fdb157f1336b338e7bf9821c097de3d9b32839158869b"),
+    (LOCALMESH_WHEELS, "o_voxel-0.0.1-cp312-cp312-win_amd64.whl",
+     "4126de7c3578d966a0d079d7a0eefcfbaf80dc1f28482649ba390cfed121bda3"),
+    (ADA_NATTEN_WHEELS, "natten-0.21.0+winsm89ptx-cp312-cp312-win_amd64.whl",
+     "c6ad614e9f71830d15a8fed34f6c134c660f639996bdf14099c9460bfa2f5a7d"),
+)
 
 # (filename, byte count, content identity). Small files use their Git blob SHA-1.
 PIXAL_FILES = (
@@ -83,4 +100,4 @@ def check_pixal_assets() -> None:
         paths.extend((root / name, size) for name, size, _ in manifest)
     for path, size in paths:
         if not path.is_file() or (size is not None and path.stat().st_size != size):
-            raise RuntimeError(f"Отсутствует или повреждён файл Pixal3D {path.name}. Запустите install_pixal3d.bat.")
+            raise RuntimeError(f"Отсутствует или повреждён файл Pixal3D {path.name}. Запустите {PIXAL_INSTALLER}.")

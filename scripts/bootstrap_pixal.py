@@ -2,6 +2,9 @@
 
 import argparse
 import hashlib
+import subprocess
+import sys
+from importlib.metadata import distribution
 from pathlib import Path
 from urllib.parse import quote
 
@@ -25,9 +28,12 @@ from src.pixal_assets import (
     PIXAL_CODE_REVISION,
     PIXAL_FILES,
     PIXAL_HOME,
+    PIXAL_INSTALLER,
+    PIXAL_LAUNCHER,
     PIXAL_MODELS,
     PIXAL_REPO,
     PIXAL_REVISION,
+    WINDOWS_WHEELS,
     check_pixal_assets,
     configure_pixal_environment,
 )
@@ -56,7 +62,7 @@ def install_model(repo: str, revision: str, destination: Path, manifest: tuple) 
             token=get_token() if repo == DINO_REPO else False, force_download=path.exists(),
         )
         if not asset_matches(path, size, identity):
-            raise RuntimeError(f"Checksum mismatch for {repo}/{filename}. Rerun install_pixal3d.bat.")
+            raise RuntimeError(f"Checksum mismatch for {repo}/{filename}. Rerun {PIXAL_INSTALLER}.")
 
 
 def verify_dino_access() -> None:
@@ -68,10 +74,41 @@ def verify_dino_access() -> None:
     token = get_token()
     if not token:
         raise RuntimeError(
-            f"Request access at https://huggingface.co/{DINO_REPO}, then run install_pixal3d.bat --login."
+            f"Request access at https://huggingface.co/{DINO_REPO}, then run {PIXAL_INSTALLER} --login."
         )
     url = hf_hub_url(DINO_REPO, "model.safetensors", revision=DINO_REVISION)
     get_hf_file_metadata(url, token=token)
+
+
+def prepare_o_voxel_geometry(init: Path) -> None:
+    """Remove the eager texture exporter import from the pinned O-Voxel package."""
+    content = init.read_bytes()
+    for newline in (b"\r\n", b"\n"):
+        eager = b"    postprocess," + newline
+        if eager in content:
+            temporary = init.with_suffix(".tmp")
+            temporary.write_bytes(content.replace(eager, b"", 1))
+            temporary.replace(init)
+            return
+    raise RuntimeError("Unexpected O-Voxel import layout in the pinned Windows wheel.")
+
+
+def install_windows_extensions() -> None:
+    if sys.platform != "win32" or sys.version_info[:2] != (3, 12) or sys.base_prefix == sys.prefix:
+        raise RuntimeError("Pixal3D Windows extensions require the dedicated Python 3.12 x64 environment.")
+    files = []
+    for source, filename, digest in WINDOWS_WHEELS:
+        path = PIXAL_HOME / "wheels" / filename
+        print(f"Checking Windows wheel {filename}…", flush=True)
+        download(f"{source}/{quote(filename)}", path, digest)
+        files.append(str(path))
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--no-deps", "--force-reinstall", *files], check=True,
+    )
+    init = Path(distribution("o_voxel").locate_file("o_voxel/__init__.py")).resolve()
+    if not init.is_relative_to(Path(sys.prefix).resolve()):
+        raise RuntimeError("O-Voxel was installed outside the Pixal3D environment.")
+    prepare_o_voxel_geometry(init)
 
 
 def install_assets() -> None:
@@ -91,6 +128,7 @@ def install_assets() -> None:
     download(
         "https://github.com/valeoai/NAF/releases/download/model/naf_release.pth", NAF_WEIGHTS, NAF_HASH,
     )
+    verify_runtime()
     download(BACKGROUND_URL, BACKGROUND_MODEL, BACKGROUND_HASH)
     install_model(DINO_REPO, DINO_REVISION, DINO_MODEL, DINO_FILES)
     install_model(PIXAL_REPO, PIXAL_REVISION, PIXAL_MODELS, PIXAL_FILES)
@@ -134,6 +172,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-access", action="store_true")
     mode.add_argument("--natten-wheel", action="store_true")
+    mode.add_argument("--windows-extensions", action="store_true")
     args = parser.parse_args()
     configure_environment(offline=False)
     configure_pixal_environment()
@@ -147,18 +186,19 @@ def main() -> int:
                 f"https://github.com/SHI-Labs/NATTEN/releases/download/v0.21.0/{quote(NATTEN_WHEEL)}",
                 PIXAL_HOME / "wheels" / NATTEN_WHEEL, NATTEN_HASH,
             )
+        elif args.windows_extensions:
+            install_windows_extensions()
         else:
             verify_dino_access()
             install_assets()
-            verify_runtime()
-            print("Pixal3D installed. Run start_pixal3d.bat to open the studio.")
+            print(f"Pixal3D installed. Run {PIXAL_LAUNCHER} to open the studio.")
     except HfHubHTTPError as exc:
         if exc.response is not None and exc.response.status_code in {401, 403}:
-            print(f"Access denied. Review https://huggingface.co/{DINO_REPO} and run install_pixal3d.bat --login.")
+            print(f"Access denied. Review https://huggingface.co/{DINO_REPO} and run {PIXAL_INSTALLER} --login.")
         else:
             print(f"Hugging Face download failed: {exc}")
         return 1
-    except (OSError, RuntimeError, ImportError) as exc:
+    except (OSError, RuntimeError, ImportError, subprocess.CalledProcessError) as exc:
         print(f"Pixal3D installation stopped: {exc}")
         return 1
     return 0

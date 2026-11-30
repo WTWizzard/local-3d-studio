@@ -2,7 +2,7 @@
 
 [Русская инструкция](README.ru.md)
 
-Experimental Pixal3D geometry is available as a separate Windows/WSL2 launch mode. [Pixal3D setup and model access](docs/PIXAL3D.md)
+Experimental Pixal3D geometry has separate native Windows and WSL2 launchers. [Native Windows setup](docs/PIXAL3D_WINDOWS.md) · [WSL2 setup](docs/PIXAL3D.md)
 
 Create a 3D mesh from one to four photos and export a binary STL for 3D printing. Local 3D Studio runs on your Windows PC and opens a Russian-language interface at `http://127.0.0.1:7860`.
 

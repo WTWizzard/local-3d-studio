@@ -1,6 +1,9 @@
-# Install these two wheels from the official PyTorch cu128 index first.
-torch==2.7.0+cu128
-torchvision==0.22.0+cu128
+# Install the platform's PyTorch wheels from the official cu128 index first.
+torch==2.7.0+cu128; sys_platform == "linux"
+torchvision==0.22.0+cu128; sys_platform == "linux"
+torch==2.8.0+cu128; sys_platform == "win32"
+torchvision==0.23.0+cu128; sys_platform == "win32"
+triton-windows==3.4.0.post21; sys_platform == "win32"
 -r requirements.txt
 transformers==4.57.3
 safetensors==0.7.0
