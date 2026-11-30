@@ -155,7 +155,7 @@ def verify_runtime() -> None:
         f"Geometry imports verified: {Pixal3DMVImageTo3DPipeline.__name__}, "
         f"{DINOv3ViTModel.__name__}, {flexible_dual_grid_to_mesh.__name__}."
     )
-    with torch.inference_mode():
+    with torch.no_grad():
         naf = load_naf().cuda()
         rgb = torch.ones((1, 3, 32, 32), device="cuda")
         # Use the ViT-L feature width so this exercises the production NAF

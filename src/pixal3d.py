@@ -229,7 +229,8 @@ class PixalBackend:
         import torch
 
         try:
-            with torch.inference_mode():
+            # The native extensions can read tensor version counters.
+            with torch.inference_mode(False), torch.no_grad():
                 mesh = self._generate(views, settings)
             return InferenceResult(
                 mesh,
@@ -238,7 +239,7 @@ class PixalBackend:
             )
         except torch.cuda.OutOfMemoryError:
             log.warning("Pixal3D exhausted GPU memory")
-        with torch.inference_mode():
+        with torch.inference_mode(False), torch.no_grad():
             for size in ("ss", "shape_512", "shape_1024"):
                 extractor = getattr(self.pipeline, f"image_cond_model_{size}")
                 if extractor is not None:
