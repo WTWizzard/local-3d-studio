@@ -160,8 +160,11 @@ def export_assets(mesh: trimesh.Trimesh, height_mm: float, directory: Path) -> A
     render_mesh = stored.copy()
     render_mesh.apply_transform(Y_TO_Z.T)
     render_mesh.visual = trimesh.visual.TextureVisuals(
+        # Generated meshes often contain open sheets and inverted patches.
+        # Backface culling would show them as holes that the STL does not have.
         material=trimesh.visual.material.PBRMaterial(
             baseColorFactor=[176, 176, 176, 255], metallicFactor=0.0, roughnessFactor=0.8,
+            doubleSided=True,
         ),
     )
     preview_data = trimesh.exchange.gltf.export_glb(trimesh.Scene(render_mesh), include_normals=True)
