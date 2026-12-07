@@ -44,6 +44,13 @@ def validate_height(value: object) -> float:
     return _number(value, "Значение высоты", 1, 1000)
 
 
+def validate_wall(value: object, height_mm: float) -> float:
+    wall = _number(value, "Толщина стенки", 0.4, 10)
+    if wall > height_mm / 4:
+        raise ValueError("Толщина стенки должна быть не больше четверти высоты модели.")
+    return wall
+
+
 @dataclass(frozen=True)
 class Settings:
     seed: int

@@ -24,7 +24,7 @@ from src.diagnostics import check_assets, check_cuda
 from src.generator import GenerationError
 from src.image_utils import VIEW_LABELS
 from src.mesh_utils import export_assets
-from src.presets import PIXAL_PRESETS, PRESETS, Settings, validate_height
+from src.presets import PIXAL_PRESETS, PRESETS, Settings, validate_height, validate_wall
 from src.studio import Generation, Studio
 
 log = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ def report_html(result: Generation) -> str:
     summary = "".join(
         f"<div><dt>{escape(name)}</dt><dd>{escape(value)}</dd></div>" for name, value in stats.items()
     )
-    notes = result.mesh.notes + report.warnings
+    notes = result.mesh.notes + result.assets.notes + report.warnings
     details = ""
     if notes:
         items = "".join(f"<li>{escape(note)}</li>" for note in notes)
@@ -76,7 +76,10 @@ def build_app(studio: Studio | None = None, *, pixal: bool = False):
         if pixal else BUSY_WARNING
     )
 
-    def generate(front, back, left, right, preset, height, bg, seed, steps, guidance, resolution, low, faces, fragments):
+    def generate(
+        front, back, left, right, preset, height, solid, wall, bg, seed, steps, guidance, resolution, low, faces,
+        fragments,
+    ):
         try:
             settings = Settings.build(
                 preset, seed=seed, steps=steps, guidance=guidance, resolution=resolution,
@@ -85,6 +88,7 @@ def build_app(studio: Studio | None = None, *, pixal: bool = False):
             files = dict(zip(VIEWS, (front, back, left, right), strict=True))
             for stage in studio.generate(
                 files, settings, height, remove_background=bg, remove_fragments=fragments,
+                wall_mm=wall if solid else None,
             ):
                 if isinstance(stage, str):
                     yield (
@@ -111,18 +115,19 @@ def build_app(studio: Studio | None = None, *, pixal: bool = False):
                 gr.update(interactive=True),
             )
 
-    def resize(result, height):
+    def resize(result, height, solid, wall):
         try:
             if result is None:
                 raise ValueError("Сначала создайте модель.")
             height = validate_height(height)
-            if abs(height - result.assets.report.height) < 1e-5:
-                return gr.skip(), gr.skip(), gr.skip(), gr.skip(), status("Размер уже применён.", "ready")
-            assets = export_assets(result.mesh.mesh, height, result.raw.parent)
+            wall = validate_wall(wall, height) if solid else None
+            if abs(height - result.assets.report.height) < 1e-5 and wall == result.assets.wall_mm:
+                return gr.skip(), gr.skip(), gr.skip(), gr.skip(), status("Параметры уже применены.", "ready")
+            assets = export_assets(result.mesh.mesh, height, result.raw.parent, wall)
             result = replace(result, assets=assets)
             return (
                 result, assets.preview, report_html(result), gr.update(value=assets.stl),
-                status("Размер обновлён. STL готов к экспорту.", "ready"),
+                status("Параметры печати применены. STL готов к экспорту.", "ready"),
             )
         except (OSError, ValueError) as exc:
             return gr.skip(), gr.skip(), gr.skip(), gr.skip(), status(str(exc), "error")
@@ -205,7 +210,15 @@ def build_app(studio: Studio | None = None, *, pixal: bool = False):
                 gr.HTML("<h2>Размеры для печати</h2>")
                 with gr.Row():
                     height = gr.Number(value=100, label="Высота, мм", minimum=1, maximum=1000)
-                    resize_button = gr.Button("Применить размер", interactive=False, min_width=140)
+                    wall = gr.Number(value=1.2, label="Стенка, мм", minimum=0.4, maximum=10)
+                    resize_button = gr.Button("Применить", interactive=False, min_width=140)
+                solid = gr.Checkbox(
+                    value=False, label="Замкнутое тело для печати",
+                    info=(
+                        "Закрывает отверстия и придаёт тонким участкам толщину стенки. "
+                        "Мелкие детали сглаживаются, обработка занимает до минуты."
+                    ),
+                )
                 info = gr.HTML('<p class="studio-help">Размеры и проверка сетки появятся после генерации.</p>')
                 with gr.Row():
                     stl = gr.DownloadButton("Скачать STL", variant="primary", interactive=False, min_width=145)
@@ -224,11 +237,11 @@ def build_app(studio: Studio | None = None, *, pixal: bool = False):
             queue=False, api_visibility="private",
         )
         resize_button.click(
-            resize, [result_state, height], [result_state, preview, info, stl, generation_status],
+            resize, [result_state, height, solid, wall], [result_state, preview, info, stl, generation_status],
             concurrency_id="geometry", concurrency_limit=1, api_visibility="private", show_progress="minimal",
         )
         generate_button.click(
-            generate, [*references, quality, height, bg, seed, steps, guidance, resolution, low, faces, fragments],
+            generate, [*references, quality, height, solid, wall, bg, seed, steps, guidance, resolution, low, faces, fragments],
             [generation_status, generate_button, result_state, preview, info, stl, original, resize_button],
             concurrency_id="geometry", concurrency_limit=1, api_visibility="private", show_progress="hidden",
             trigger_mode="once",

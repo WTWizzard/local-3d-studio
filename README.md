@@ -26,7 +26,7 @@ See [Installation and updates](docs/INSTALLATION.md) and [Troubleshooting](docs/
 
 Use equally framed shots of the same object. Keep lighting, proportions, and backgrounds consistent. Put each image in its matching slot. Start with **Сбалансировано** (Balanced). Enter a height under **Размеры для печати** and click **Создать модель**.
 
-Drag to rotate, scroll to zoom, and right-drag to pan. The reset icon restores the camera. Change **Высота, мм** and click **Применить размер** to produce a resized preview and STL from the current mesh. Click **Скачать STL** to download it. Files are also saved in `outputs`, each with a unique name. **Исходная сетка PLY** downloads the unscaled geometry before cleanup in the model’s original coordinate system.
+Drag to rotate, scroll to zoom, and right-drag to pan. The reset icon restores the camera. Change **Высота, мм** and click **Применить** to produce a resized preview and STL from the current mesh. Complex subjects such as hair, ears or armor often come out as open, paper-thin surfaces. Tick **Замкнутое тело для печати** (closed solid for printing) and set **Стенка, мм** (wall thickness) to rebuild the mesh as closed solids: thin sheets get that wall thickness, small holes close, and enclosed volumes become solid. The rebuild uses a grid of 384 cells along the longest side, so finer details are smoothed. It takes up to a minute and about 1–2 GB of RAM. Only the preview is decimated; the STL keeps every face. Click **Скачать STL** to download it. Files are also saved in `outputs`, each with a unique name. **Исходная сетка PLY** downloads the unscaled geometry before cleanup in the model’s original coordinate system.
 
 | Preset | Inference steps | Octree resolution | Use |
 | --- | ---: | ---: | --- |

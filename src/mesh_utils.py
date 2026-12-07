@@ -6,9 +6,11 @@ from uuid import uuid4
 
 import numpy as np
 import trimesh
+from scipy import ndimage
+from skimage.measure import marching_cubes
 
 from .mesh_validation import Report, check_arrays, component_faces, validate
-from .presets import validate_height
+from .presets import validate_height, validate_wall
 
 # Proper rotation: (X, Y, Z) in Hunyuan maps to (X, -Z, Y) on the print bed.
 Y_TO_Z = np.array([
@@ -19,6 +21,13 @@ Y_TO_Z = np.array([
 ], dtype=float)
 FRAGMENT_FRACTION = 0.005
 HOLE_EDGE_FRACTION = 0.05
+# A 384-voxel longest side keeps the solid rebuild under about 1 GiB of RAM.
+SOLID_GRID = 384
+SOLID_SLAB = 48
+SOLID_POINTS = 2_000_000
+# Quadric decimation pinches the thin walls of rebuilt solids together, so
+# only their browser preview is decimated.
+PREVIEW_FACES = 400_000
 
 
 @dataclass(frozen=True)
@@ -32,6 +41,8 @@ class Assets:
     preview: Path
     stl: Path
     report: Report
+    wall_mm: float | None = None
+    notes: tuple[str, ...] = ()
 
 
 def _discard_degenerate(mesh: trimesh.Trimesh) -> None:
@@ -139,6 +150,64 @@ def scale_to_height(mesh: trimesh.Trimesh, height_mm: float) -> trimesh.Trimesh:
     return scaled
 
 
+def _mark_surface(empty: np.ndarray, triangles: np.ndarray) -> None:
+    # Barycentric lattices spaced at most one voxel apart leave no gaps
+    # between the marked voxels of a triangle.
+    lengths = np.linalg.norm(triangles - np.roll(triangles, 1, axis=1), axis=2).max(axis=1)
+    divisions = np.maximum(np.ceil(lengths), 1).astype(int)
+    for count in np.unique(divisions):
+        i, j = np.triu_indices(count + 1)
+        weights = np.stack([count - j, j - i, i], axis=1) / count
+        selected = triangles[divisions == count]
+        batch = max(1, SOLID_POINTS // len(weights))
+        for start in range(0, len(selected), batch):
+            points = np.einsum("kc,tcd->tkd", weights, selected[start:start + batch]).reshape(-1, 3)
+            empty[tuple(np.rint(points).astype(np.intp).T)] = False
+
+
+def _surface_distance(mesh: trimesh.Trimesh, pitch: float, reach: int) -> tuple[np.ndarray, np.ndarray]:
+    origin = mesh.bounds[0] - (reach + 1) * pitch
+    shape = np.ceil((mesh.bounds[1] - origin) / pitch).astype(int) + reach + 2
+    empty = np.ones(shape, dtype=bool)
+    _mark_surface(empty, (mesh.triangles - origin) / pitch)
+    # Distances beyond the reach are clipped, so slabs that overlap by the reach
+    # give exact results while bounding the transform's index arrays.
+    distance = np.empty(shape, dtype=np.float32)
+    for start in range(0, shape[2], SOLID_SLAB):
+        low, high = max(start - reach, 0), min(start + SOLID_SLAB + reach, shape[2])
+        slab = ndimage.distance_transform_edt(empty[:, :, low:high])
+        distance[:, :, start:start + SOLID_SLAB] = slab[:, :, start - low:start - low + SOLID_SLAB]
+    np.minimum(distance, reach, out=distance)
+    return distance, origin
+
+
+def solidify(mesh: trimesh.Trimesh, wall_mm: float) -> tuple[trimesh.Trimesh, tuple[str, ...]]:
+    """Rebuild any surface as closed solids with at least the given wall thickness."""
+    check_arrays(mesh.vertices, mesh.faces)
+    pitch = float(mesh.extents.max()) / SOLID_GRID
+    radius = max(wall_mm / 2, pitch)
+    reach = int(np.ceil(radius / pitch)) + 2
+    distance, origin = _surface_distance(mesh, pitch, reach)
+    # The field is positive within the radius of the surface. Enclosed cavities
+    # become solid, while openings wider than the wall stay open.
+    field = radius - distance * pitch
+    del distance
+    shell = field >= 0
+    field[ndimage.binary_fill_holes(shell) & ~shell] = radius
+    del shell
+    field = ndimage.gaussian_filter(field, 0.75, output=np.float32)
+    vertices, faces, _, _ = marching_cubes(field, 0.0, spacing=(pitch,) * 3)
+    del field
+    solid = trimesh.Trimesh(vertices=vertices + origin, faces=faces[:, ::-1], process=False)
+    # Marching cubes emits slivers where the field crosses zero at a grid point.
+    solid.merge_vertices(digits_vertex=int(np.ceil(-np.log10(pitch * 1e-3))))
+    _discard_degenerate(solid)
+    notes = [f"Сетка перестроена в замкнутое тело. Шаг перестроения {pitch:.2f} мм, более мелкие детали сглажены."]
+    if radius > wall_mm / 2:
+        notes.append(f"Для такого размера минимальная стенка увеличена до {2 * radius:.2f} мм.")
+    return solid, tuple(notes)
+
+
 def save_raw(mesh: trimesh.Trimesh, directory: Path) -> Path:
     check_arrays(mesh.vertices, mesh.faces)
     directory.mkdir(parents=True, exist_ok=False)
@@ -147,8 +216,19 @@ def save_raw(mesh: trimesh.Trimesh, directory: Path) -> Path:
     return path
 
 
-def export_assets(mesh: trimesh.Trimesh, height_mm: float, directory: Path) -> Assets:
-    scaled = scale_to_height(mesh, height_mm)
+def export_assets(
+    mesh: trimesh.Trimesh, height_mm: float, directory: Path, wall_mm: float | None = None,
+) -> Assets:
+    height_mm = validate_height(height_mm)
+    notes = ()
+    if wall_mm is None:
+        scaled = scale_to_height(mesh, height_mm)
+    else:
+        wall_mm = validate_wall(wall_mm, height_mm)
+        # The wall adds about its thickness to the height. Scale the source down
+        # first so the final rescale barely changes the wall.
+        solid, notes = solidify(scale_to_height(mesh, height_mm - wall_mm), wall_mm)
+        scaled = scale_to_height(solid, height_mm)
     # Both formats store float32 coordinates. Validate the geometry at that precision.
     stored = trimesh.Trimesh(vertices=scaled.vertices.astype(np.float32), faces=scaled.faces, process=False)
     report = validate(stored)
@@ -159,6 +239,9 @@ def export_assets(mesh: trimesh.Trimesh, height_mm: float, directory: Path) -> A
     # glTF is Y-up. Exact inverse axis rotation keeps the preview upright.
     render_mesh = stored.copy()
     render_mesh.apply_transform(Y_TO_Z.T)
+    if wall_mm is not None and len(render_mesh.faces) > PREVIEW_FACES:
+        render_mesh = render_mesh.simplify_quadric_decimation(face_count=PREVIEW_FACES)
+        notes += (f"Просмотр упрощён до {PREVIEW_FACES:,} граней. STL содержит все грани.".replace(",", " "),)
     render_mesh.visual = trimesh.visual.TextureVisuals(
         # Generated meshes often contain open sheets and inverted patches.
         # Backface culling would show them as holes that the STL does not have.
@@ -179,4 +262,4 @@ def export_assets(mesh: trimesh.Trimesh, height_mm: float, directory: Path) -> A
         for path in created:
             path.unlink(missing_ok=True)
         raise
-    return Assets(preview, stl, report)
+    return Assets(preview, stl, report, wall_mm, notes)
