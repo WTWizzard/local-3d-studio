@@ -97,3 +97,5 @@ def test_binary_stl_preview_roundtrip_and_unique_filenames(tmp_path):
     preview = trimesh.load_scene(first.preview).to_mesh()
     assert preview.extents == pytest.approx([50, 125, 75])
     assert preview.bounds[0, 1] == pytest.approx(0)
+    material = trimesh.load_scene(first.preview).geometry.popitem()[1].visual.material
+    assert material.doubleSided
