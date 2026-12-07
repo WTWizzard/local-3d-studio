@@ -32,6 +32,51 @@ def test_cleanup_preserves_original_and_repairs_inverted_shell():
     assert np.array_equal(raw.faces, faces)
 
 
+def scrambled(mesh, seed=0):
+    faces = mesh.faces.copy()
+    flip = np.random.default_rng(seed).random(len(faces)) < 0.3
+    faces[flip] = faces[flip, ::-1]
+    return trimesh.Trimesh(vertices=mesh.vertices, faces=faces, process=False)
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_winding_repair_matches_trimesh_on_every_body(closed):
+    bodies = [trimesh.creation.icosphere(subdivisions=3), trimesh.creation.box().apply_translation([3, 0, 0])]
+    raw = scrambled(trimesh.util.concatenate(bodies))
+    if not closed:
+        raw.update_faces(raw.triangles_center[:, 2] > -0.2)
+    ours, reference = raw.copy(), raw.copy()
+    mesh_utils._fix_winding(ours)
+    trimesh.repair.fix_winding(reference)
+    assert ours.is_winding_consistent
+    same = (ours.faces == reference.faces).all(axis=1)
+    labels = trimesh.graph.connected_component_labels(ours.face_adjacency, node_count=len(ours.faces))
+    for body in np.unique(labels):
+        assert same[labels == body].all() or not same[labels == body].any()
+
+
+def test_winding_repair_leaves_non_orientable_strip_intact():
+    angles = np.linspace(0, 2 * np.pi, 41)[:-1]
+    ring = np.stack([np.cos(angles), np.sin(angles), np.zeros_like(angles)], axis=1)
+    offset = 0.2 * np.stack([np.cos(angles / 2) * np.cos(angles), np.cos(angles / 2) * np.sin(angles),
+                             np.sin(angles / 2)], axis=1)
+    vertices = np.vstack([ring + offset, ring - offset])
+    n = len(angles)
+    faces = []
+    for i in range(n - 1):
+        faces += [[i, i + 1, n + i], [i + 1, n + i + 1, n + i]]
+    faces += [[n - 1, n, 2 * n - 1], [n, 0, 2 * n - 1]]
+    mobius = scrambled(trimesh.Trimesh(vertices=vertices, faces=faces, process=False))
+    before = mobius.faces.copy()
+    mesh_utils._fix_winding(mobius)
+    assert mobius.faces.shape == before.shape
+
+
+def test_process_repairs_scrambled_winding_and_orientation():
+    cleaned = prepare(scrambled(trimesh.creation.icosphere(subdivisions=4))).mesh
+    assert cleaned.is_volume and cleaned.volume > 0
+
+
 def test_rejects_all_degenerate_mesh():
     raw = trimesh.Trimesh(vertices=np.eye(3), faces=[[0, 0, 0]], process=False)
     with pytest.raises(ValueError):

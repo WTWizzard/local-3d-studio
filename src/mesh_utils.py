@@ -7,6 +7,8 @@ from uuid import uuid4
 import numpy as np
 import trimesh
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from skimage.measure import marching_cubes
 
 from .mesh_validation import Report, check_arrays, component_faces, validate
@@ -111,6 +113,37 @@ def _fill_small_holes(mesh: trimesh.Trimesh) -> int:
     return len(mesh.faces) - before
 
 
+def _fix_winding(mesh: trimesh.Trimesh) -> None:
+    # Trimesh's breadth-first repair takes minutes on million-face meshes.
+    # Each face instead gets two graph nodes, one per orientation, linked across
+    # every manifold edge so that linked nodes agree. Faces whose flipped node
+    # shares a component with the first face of their body are reversed.
+    if mesh.is_winding_consistent:
+        return
+    count = len(mesh.faces)
+    pairs = trimesh.grouping.group_rows(mesh.edges_sorted, require_count=2)
+    if not len(pairs):
+        return
+    first, second = pairs[:, 0] // 3, pairs[:, 1] // 3
+    same = (mesh.edges[pairs[:, 0], 0] == mesh.edges[pairs[:, 1], 0]).astype(int)
+    rows = np.concatenate([first, first + count])
+    columns = np.concatenate([second + count * same, second + count * (1 - same)])
+    links = coo_matrix((np.ones(len(rows), dtype=np.int8), (rows, columns)), shape=(2 * count, 2 * count))
+    _, labels = connected_components(links, directed=False)
+    _, bodies = connected_components(
+        coo_matrix((np.ones(len(first), dtype=np.int8), (first, second)), shape=(count, count)), directed=False,
+    )
+    roots = np.full(bodies.max() + 1, count)
+    np.minimum.at(roots, bodies, np.arange(count))
+    kept = labels[roots][bodies]
+    # Both nodes share the root's component only on non-orientable patches.
+    flip = (labels[count:] == kept) & (labels[:count] != kept)
+    if flip.any():
+        faces = mesh.faces.copy()
+        faces[flip] = faces[flip, ::-1]
+        mesh.faces = faces
+
+
 def process(raw: trimesh.Trimesh, *, remove_fragments: bool, target_faces: int | None) -> ProcessedMesh:
     check_arrays(raw.vertices, raw.faces)
     mesh = trimesh.Trimesh(vertices=raw.vertices.copy(), faces=raw.faces.copy(), process=False)
@@ -125,7 +158,7 @@ def process(raw: trimesh.Trimesh, *, remove_fragments: bool, target_faces: int |
         filled = _fill_small_holes(mesh)
         if filled:
             notes.append(f"При закрытии малых отверстий добавлено граней: {filled}.")
-    trimesh.repair.fix_winding(mesh)
+    _fix_winding(mesh)
     if mesh.is_watertight and len(component_faces(mesh)) == 1:
         trimesh.repair.fix_inversion(mesh, multibody=False)
     if target_faces is not None and target_faces < len(mesh.faces):

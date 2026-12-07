@@ -13,6 +13,7 @@ from .config import OUTPUTS
 from .generator import GenerationError, GeometryBackend, HunyuanBackend
 from .image_utils import BackgroundRemover, collect_views, prepare_views
 from .mesh_utils import Assets, ProcessedMesh, export_assets, process, save_raw
+from .mesh_worker import isolated
 from .presets import Settings, validate_height, validate_wall
 
 log = logging.getLogger(__name__)
@@ -64,9 +65,11 @@ class Studio:
         yield "Обработка и проверка сетки…"
         raw = save_raw(result.mesh, self.outputs / uuid4().hex)
         try:
-            mesh = process(result.mesh, remove_fragments=remove_fragments, target_faces=settings.target_faces)
+            mesh = isolated(
+                process, result.mesh, remove_fragments=remove_fragments, target_faces=settings.target_faces,
+            )
             yield "Перестроение в замкнутое тело и подготовка STL…" if wall_mm else "Подготовка 3D-просмотра и STL…"
-            assets = export_assets(mesh.mesh, height_mm, raw.parent, wall_mm)
+            assets = isolated(export_assets, mesh.mesh, height_mm, raw.parent, wall_mm)
         except (ValueError, RuntimeError, OSError) as exc:
             log.exception("Failed to process saved raw mesh at %s", raw)
             raise GenerationError(
