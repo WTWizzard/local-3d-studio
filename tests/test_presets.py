@@ -1,6 +1,6 @@
 import pytest
 
-from src.presets import PRESETS, Settings, validate_height
+from src.presets import PRESETS, Settings, validate_height, validate_wall
 
 
 def test_preset_order_and_economy_mode():
@@ -36,3 +36,11 @@ def test_rejects_invalid_settings(overrides):
 def test_rejects_invalid_height(height):
     with pytest.raises(ValueError):
         validate_height(height)
+
+
+def test_wall_is_bounded_by_range_and_model_height():
+    assert validate_wall(1.2, 100) == 1.2
+    assert validate_wall(0.4, 1.6) == 0.4
+    for wall, height in ((0.3, 100), (11, 100), (True, 100), ("1", 100), (1.0, 3)):
+        with pytest.raises(ValueError):
+            validate_wall(wall, height)

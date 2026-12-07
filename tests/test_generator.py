@@ -48,6 +48,18 @@ def test_missing_reference_does_not_load_model(tmp_path):
     backend.load.assert_not_called()
 
 
+def test_invalid_wall_is_rejected_before_inference(tmp_path):
+    backend = Mock()
+    file = tmp_path / "upload.png"
+    Image.new("RGB", (24, 24), "blue").save(file)
+    with pytest.raises(ValueError, match="стенки"):
+        list(Studio(backend, tmp_path).generate(
+            {"front": file}, Settings.build("fast"), 100,
+            remove_background=False, remove_fragments=False, wall_mm=50,
+        ))
+    backend.load.assert_not_called()
+
+
 def test_adapter_reuses_pipeline_and_cuda_oom_is_recoverable(monkeypatch):
     class FakeCudaOom(RuntimeError):
         pass

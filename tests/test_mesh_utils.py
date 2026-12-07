@@ -4,8 +4,14 @@ import numpy as np
 import pytest
 import trimesh
 
-from src.mesh_utils import export_assets, process, save_raw, scale_to_height
+from src import mesh_utils
+from src.mesh_utils import export_assets, process, save_raw, scale_to_height, solidify
 from src.mesh_validation import validate
+
+
+@pytest.fixture
+def coarse_grid(monkeypatch):
+    monkeypatch.setattr(mesh_utils, "SOLID_GRID", 96)
 
 
 def prepare(mesh, *, remove_fragments=False, target_faces=None):
@@ -99,3 +105,57 @@ def test_binary_stl_preview_roundtrip_and_unique_filenames(tmp_path):
     assert preview.bounds[0, 1] == pytest.approx(0)
     material = trimesh.load_scene(first.preview).geometry.popitem()[1].visual.material
     assert material.doubleSided
+
+
+def hemisphere(radius=50):
+    sphere = trimesh.creation.icosphere(subdivisions=4, radius=radius)
+    sphere.update_faces(sphere.triangles_center[:, 2] > 0)
+    sphere.remove_unreferenced_vertices()
+    return sphere
+
+
+def test_solidify_gives_open_sheet_the_requested_wall(coarse_grid):
+    solid, notes = solidify(hemisphere(), 4)
+    report = validate(solid)
+    assert report.watertight and report.winding and report.components == 1
+    # Shell volume is area times thickness plus the rounded rim.
+    assert report.volume == pytest.approx(2 * np.pi * 50**2 * 4, rel=0.15)
+    assert notes
+
+
+def test_solidify_fills_closed_surfaces_and_bridges_small_holes(coarse_grid):
+    sphere = trimesh.creation.icosphere(subdivisions=4, radius=50)
+    sphere.update_faces(np.arange(len(sphere.faces)) % 50 != 0)
+    solid, _ = solidify(sphere, 4)
+    report = validate(solid)
+    assert report.watertight and report.components == 1
+    assert report.volume == pytest.approx(4 / 3 * np.pi * 52**3, rel=0.05)
+
+
+def test_solidify_reports_wall_raised_to_grid_pitch(coarse_grid):
+    _, notes = solidify(hemisphere(), 0.4)
+    assert any("увеличена" in note for note in notes)
+
+
+def test_solidify_slabs_match_a_single_distance_transform(coarse_grid, monkeypatch):
+    whole, _ = solidify(hemisphere(), 4)
+    monkeypatch.setattr(mesh_utils, "SOLID_SLAB", 7)
+    sliced, _ = solidify(hemisphere(), 4)
+    assert np.array_equal(whole.faces, sliced.faces)
+    assert np.allclose(whole.vertices, sliced.vertices)
+
+
+def test_solid_export_keeps_height_and_decimates_only_the_preview(tmp_path, coarse_grid, monkeypatch):
+    monkeypatch.setattr(mesh_utils, "PREVIEW_FACES", 5000)
+    clean = prepare(hemisphere()).mesh
+    assets = export_assets(clean, 80, tmp_path, 2)
+    stl = validate(trimesh.load_mesh(assets.stl))
+    assert stl.watertight and stl.winding and stl.faces > 5000
+    preview = trimesh.load_scene(assets.preview).to_mesh()
+    assert len(preview.faces) <= 5000
+    assert preview.extents == pytest.approx([stl.width, stl.height, stl.depth], rel=0.01)
+    assert stl.height == pytest.approx(80)
+    assert assets.wall_mm == 2 and assets.notes
+    assert export_assets(clean, 80, tmp_path).wall_mm is None
+    with pytest.raises(ValueError):
+        export_assets(clean, 6, tmp_path, 2)
