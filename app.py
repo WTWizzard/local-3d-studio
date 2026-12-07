@@ -24,6 +24,7 @@ from src.diagnostics import check_assets, check_cuda
 from src.generator import GenerationError
 from src.image_utils import VIEW_LABELS
 from src.mesh_utils import export_assets
+from src.mesh_worker import MeshWorkerError, isolated
 from src.presets import PIXAL_PRESETS, PRESETS, Settings, validate_height, validate_wall
 from src.studio import Generation, Studio
 
@@ -123,13 +124,13 @@ def build_app(studio: Studio | None = None, *, pixal: bool = False):
             wall = validate_wall(wall, height) if solid else None
             if abs(height - result.assets.report.height) < 1e-5 and wall == result.assets.wall_mm:
                 return gr.skip(), gr.skip(), gr.skip(), gr.skip(), status("Параметры уже применены.", "ready")
-            assets = export_assets(result.mesh.mesh, height, result.raw.parent, wall)
+            assets = isolated(export_assets, result.mesh.mesh, height, result.raw.parent, wall)
             result = replace(result, assets=assets)
             return (
                 result, assets.preview, report_html(result), gr.update(value=assets.stl),
                 status("Параметры печати применены. STL готов к экспорту.", "ready"),
             )
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, MeshWorkerError) as exc:
             return gr.skip(), gr.skip(), gr.skip(), gr.skip(), status(str(exc), "error")
 
     def update_preset(value):
